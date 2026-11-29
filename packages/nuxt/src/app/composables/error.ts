@@ -1,5 +1,6 @@
 import { toRef } from 'vue'
 import type { AppConfig, ComponentPublicInstance, Ref } from 'vue'
+import { NavigationFailureType, isNavigationFailure } from 'vue-router'
 import { useNuxtApp } from '../nuxt'
 import type { NuxtApp, NuxtPayload } from '../nuxt'
 import { isBotUserAgent } from '../utils'
@@ -30,7 +31,9 @@ export const showError = <DataT = unknown>(
       nuxtApp.hooks.callHook('app:error', nuxtError)
     }
 
-    error.value ||= nuxtError
+    if (!error.value || error.value.status !== nuxtError.status) {
+      error.value = nuxtError
+    }
   } catch {
     throw nuxtError
   }
@@ -85,16 +88,25 @@ export const _showErrorUnlessCrawler = async (nuxtApp: NuxtApp, error: Error): P
 export const clearError = async (options: { redirect?: string } = {}): Promise<void> => {
   const nuxtApp = useNuxtApp()
   const error = useError()
+  const previousError = error.value
 
   nuxtApp.callHook('app:error:cleared', options)
 
-  if (options.redirect) {
-    await useRouter().replace(options.redirect)
-  }
-
   error.value = undefined
 
-  if (import.meta.dev && import.meta.client) {
+  try {
+    if (options.redirect) {
+      const failure = await useRouter().replace(options.redirect)
+      if (isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
+        error.value ||= previousError
+      }
+    }
+  } catch (err) {
+    error.value ||= previousError
+    throw err
+  }
+
+  if (import.meta.dev && import.meta.client && !error.value) {
     for (const el of document.querySelectorAll('nuxt-error-overlay')) {
       el.remove()
     }

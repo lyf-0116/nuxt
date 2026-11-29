@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import { defineComponent, h } from 'vue'
@@ -89,6 +89,28 @@ describe('universal router', () => {
     }
 
     expect(router.currentRoute.value.path).toBe('/employment')
+  })
+
+  it.each([
+    ['false', () => false, { status: 404, statusText: 'Page Not Found: /admin', data: { path: '/admin' } }],
+    ['an error', () => createError({ status: 401, statusText: 'Unauthorized' }), { status: 401, statusText: 'Unauthorized' }],
+  ])('shows the error page when middleware returns %s', async (_label, middleware, expected) => {
+    const removeMiddleware = addRouteMiddleware('test-middleware-result', middleware, { global: true })
+    const appError = vi.fn()
+    const removeHook = useNuxtApp().hook('app:error', appError)
+
+    try {
+      await navigateTo('/admin')
+
+      expect(useError().value).toMatchObject(expected)
+      expect(appError).toHaveBeenCalledWith(useError().value)
+      expect(window.location.pathname).toBe('/admin')
+    } finally {
+      removeHook()
+      removeMiddleware()
+      await clearError()
+      await navigateTo('/')
+    }
   })
 })
 

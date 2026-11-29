@@ -5,6 +5,7 @@ import { defineEventHandler } from 'h3'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { hasProtocol } from 'ufo'
 import { NavigationFailureType, isNavigationFailure } from 'vue-router'
+import type { RouteLocationNormalized } from 'vue-router'
 import { createApp, inject } from 'vue'
 import { headSymbol } from '@unhead/vue'
 
@@ -171,6 +172,64 @@ describe('errors', () => {
     expect(error.value).toMatchInlineSnapshot('[HTTPError: new error]')
     clearError()
     expect(error.value).toBe(undefined)
+  })
+
+  it('replaces an existing error when the status changes', () => {
+    const error = useError()
+    showError({ status: 401, statusText: 'Unauthorized' })
+    const replacement = showError({ status: 403, statusText: 'Forbidden' })
+
+    expect(error.value).toBe(replacement)
+    clearError()
+  })
+
+  it('keeps an existing error when the status is unchanged', () => {
+    const error = useError()
+    const original = showError({ status: 404, statusText: 'First' })
+    showError({ status: 404, statusText: 'Second' })
+
+    expect(error.value).toBe(original)
+    clearError()
+  })
+
+  describe('clearError redirect', () => {
+    it('restores the error when the redirect is aborted', async () => {
+      const middleware = vi.fn((to: RouteLocationNormalized) => to.query.abort ? false : undefined)
+      const removeMiddleware = addRouteMiddleware(middleware)
+      const original = showError({ status: 500, statusText: 'Original' })
+
+      try {
+        await clearError({ redirect: '/?abort=1' })
+        expect(middleware).toHaveBeenCalled()
+        expect(useError().value).toBe(original)
+      } finally {
+        removeMiddleware()
+        await clearError()
+        await navigateTo('/')
+        window.history.replaceState({}, '', '/')
+      }
+    })
+
+    it('keeps a replacement error when the redirect fails', async () => {
+      const middleware = vi.fn((to: RouteLocationNormalized) => {
+        if (to.query.forbidden) {
+          throw createError({ status: 403, statusText: 'Forbidden', fatal: true })
+        }
+      })
+      const removeMiddleware = addRouteMiddleware(middleware)
+      showError({ status: 500, statusText: 'Original' })
+
+      try {
+        await expect(clearError({ redirect: '/?forbidden=1' })).rejects.toThrow('Forbidden')
+        expect(middleware).toHaveBeenCalled()
+        expect(useError().value).toMatchObject({ status: 403, statusText: 'Forbidden' })
+      } finally {
+        removeMiddleware()
+        await clearError()
+        await navigateTo('/')
+        window.history.replaceState({}, '', '/')
+      }
+    })
   })
 
   describe('_showErrorUnlessCrawler', () => {

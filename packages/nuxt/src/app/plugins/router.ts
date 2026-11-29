@@ -170,7 +170,22 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
           const result = await middleware(to, route)
           if (navigationId !== navigationCounter) { return }
           // Cancel navigation
-          if (result === false || result instanceof Error) { return }
+          if (result === false || result instanceof Error) {
+            if (import.meta.client) {
+              const error = result || createError({
+                status: 404,
+                statusText: `Page Not Found: ${to.fullPath}`,
+                data: {
+                  path: to.fullPath,
+                },
+              })
+              await nuxtApp.runWithContext(() => showError(error))
+              if (to.fullPath !== route.fullPath) {
+                window.history.pushState({}, '', joinURL(baseURL, to.fullPath))
+              }
+            }
+            return
+          }
           // Redirect
           if (typeof result === 'string' && result.length) { return await handleNavigation(result, true) }
         }
